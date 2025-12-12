@@ -1,3 +1,5 @@
+const fs = require("node:fs");
+const path = require("node:path");
 const { SlashCommandBuilder } = require("discord.js");
 const {
   createAudioPlayer,
@@ -20,20 +22,47 @@ module.exports = {
     ),
 
   async execute(interaction) {
-    const connection = joinVoiceChannel({
-      guildId: interaction.guildId,
-      channelId: interaction.member.voice.channelId,
-      adapterCreator: interaction.guild.voiceAdapterCreator,
-      selfMute: false,
-      selfDeaf: false,
-    });
-    //await interaction.reply("参加しました！");
+    const voiceChannel = interaction.member?.voice?.channel;
+    if (!voiceChannel) {
+      await interaction.reply({
+        content: "ボイスチャンネルに参加してから実行してください。",
+        ephemeral: true,
+      });
+      return;
+    }
+
+    const select_info = interaction.options.getString("コマンド", true);
+    const filePath = path.resolve(__dirname, "../../mp3file", `${select_info}.mp3`);
+    if (!fs.existsSync(filePath)) {
+      await interaction.reply({
+        content: `${select_info}.mp3 が見つかりません。ファイル名を確認してください。`,
+        ephemeral: true,
+      });
+      return;
+    }
+
+    let connection;
+    try {
+      connection = joinVoiceChannel({
+        guildId: interaction.guildId,
+        channelId: voiceChannel.id,
+        adapterCreator: interaction.guild.voiceAdapterCreator,
+        selfMute: false,
+        selfDeaf: false,
+      });
+    } catch (error) {
+      console.error(error);
+      await interaction.reply({
+        content: "ボイスチャンネルへの接続に失敗しました。",
+        ephemeral: true,
+      });
+      return;
+    }
+
     await interaction.reply({ content: "再生するよ!", ephemeral: true });
 
-    const select_info = interaction.options.get("コマンド").value;
-
     const player = createAudioPlayer();
-    const resource = createAudioResource("./mp3file/" + select_info + ".mp3", {
+    const resource = createAudioResource(filePath, {
       inputType: StreamType.Arbitrary,
       inlineVolume: true,
     });
@@ -43,10 +72,12 @@ module.exports = {
     player.on(AudioPlayerStatus.Playing, () => {
       console.log("The audio player has started playing!");
     });
-
-    await entersState(player, AudioPlayerStatus.Playing, 10 * 1000);
-    await entersState(player, AudioPlayerStatus.Idle, 24 * 60 * 60 * 1000);
-    // 再生が終了したら抜ける
-    connection.destroy();
+    try {
+      await entersState(player, AudioPlayerStatus.Playing, 10 * 1000);
+      await entersState(player, AudioPlayerStatus.Idle, 24 * 60 * 60 * 1000);
+    } finally {
+      // 再生が終了したら抜ける
+      connection.destroy();
+    }
   },
 };
